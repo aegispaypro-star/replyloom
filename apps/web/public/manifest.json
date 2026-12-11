@@ -1,7 +1,7 @@
 {
-  "short_name": "Replyloom",
-  "name": "Replyloom: WhatsApp CRM",
-  "description": "Open-source, self-hosted WhatsApp CRM and shared team inbox on Cloudflare.",
+  "short_name": "EstateLeads",
+  "name": "EstateLeads | WhatsApp Inbox",
+  "description": "Customer conversations, contacts and team follow-ups in one workspace.",
   "icons": [
     {
       "src": "favicon.ico",
