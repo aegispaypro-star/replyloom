@@ -38,7 +38,7 @@ function LoginPage() {
       await login({ data: { ...data, inviteId } })
       navigate({ to: "/inbox" })
     } catch (err: any) {
-      toast.error(err?.message ?? "Login failed")
+      toast.error("We couldn’t sign you in. Please check your details and try again.")
     }
   }
 
@@ -49,7 +49,7 @@ function LoginPage() {
           Welcome back
         </h1>
         <p className="text-sm text-muted-foreground">
-          Sign in to your Replyloom workspace
+          Sign in to your EstateLeads workspace
         </p>
       </div>
 
