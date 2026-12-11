@@ -56,6 +56,29 @@ export function forbidden(): Response {
   return Response.json({ ok: false, error: "Forbidden" }, { status: 403 });
 }
 
+/**
+ * EstateLeads owns one fixed, signed webhook receiver. It is a hard-coded
+ * first-party destination, so do not make onboarding depend on an external
+ * DNS-over-HTTPS lookup. Every other URL still uses the full DNS-rebinding
+ * check before a webhook may be registered.
+ */
+export function isEstateLeadsManagedWebhookCallback(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    const tenantIds = url.searchParams.getAll("tenant_id");
+    const queryKeys = [...url.searchParams.keys()];
+    return url.protocol === "https:" &&
+      url.hostname === "ackvzojtihseytsozxui.supabase.co" &&
+      !url.port && !url.username && !url.password && !url.hash &&
+      url.pathname === "/functions/v1/replyloom-webhook" &&
+      queryKeys.length === 1 && queryKeys[0] === "tenant_id" &&
+      tenantIds.length === 1 &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantIds[0]);
+  } catch {
+    return false;
+  }
+}
+
 /** Constant-time comparison for the internal secret / API key comparisons. */
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
