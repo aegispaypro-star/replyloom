@@ -38,7 +38,7 @@ function SignupPage() {
       await signup({ data: { ...data, inviteId } })
       navigate({ to: "/integrations" })
     } catch (err: any) {
-      toast.error(err?.message ?? "Signup failed")
+      toast.error("We couldn’t create your account. Please review your details and try again.")
     }
   }
 
