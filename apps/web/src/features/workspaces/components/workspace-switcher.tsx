@@ -53,7 +53,7 @@ export function WorkspaceSwitcher({ fallbackName }: { fallbackName: string }) {
       // the switch everywhere (sidebar, inbox, contacts, all of it).
       window.location.href = "/inbox"
     },
-    onError: (err: any) =>
+    onError: () =>
       toast.error("We couldn’t switch workspaces. Please try again."),
   })
 
@@ -65,7 +65,7 @@ export function WorkspaceSwitcher({ fallbackName }: { fallbackName: string }) {
       toast.success("Workspace created")
       window.location.href = "/inbox"
     },
-    onError: (err: any) =>
+    onError: () =>
       toast.error("We couldn’t create the workspace. Please try again."),
   })
 
