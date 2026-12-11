@@ -20,8 +20,8 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Replyloom" },
-      { name: "description", content: "Replyloom: open-source, self-hosted WhatsApp CRM and shared team inbox on Cloudflare." },
+      { title: "EstateLeads | WhatsApp Inbox" },
+      { name: "description", content: "Manage customer conversations, contacts and team follow-ups in one secure workspace." },
     ],
     links: [{ rel: "stylesheet", href: appCss }],
   }),
@@ -40,11 +40,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   // through to the router's bare default, with no branded fallback and no
   // way back into the app short of a manual URL edit. This catches it at
   // the root so one broken route can't blank the whole page.
-  errorComponent: ({ error, reset }) => (
+  errorComponent: ({ reset }) => (
     <main className="container mx-auto flex min-h-[60vh] flex-col items-center justify-center gap-2 p-4 text-center">
-      <h1 className="text-2xl font-semibold">Something went wrong</h1>
+      <h1 className="text-2xl font-semibold">We couldn’t load this page</h1>
       <p className="max-w-md text-muted-foreground">
-        {error instanceof Error ? error.message : "An unexpected error occurred."}
+        Please refresh the page and try again. If the issue continues, contact your workspace administrator.
       </p>
       <div className="mt-2 flex gap-2">
         <Button variant="outline" onClick={() => reset()}>
