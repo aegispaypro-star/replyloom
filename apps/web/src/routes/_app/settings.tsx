@@ -21,6 +21,7 @@ import {
   deleteWebhook,
 } from "@/features/settings/hooks/use-settings"
 import { WebhookList } from "@/features/settings/components/webhook-list"
+import { ApiKeyManager } from "@/features/settings/components/api-key-manager"
 import {
   CreateWebhookDialog
   
@@ -60,9 +61,9 @@ import {
 // person in it.
 export const Route = createFileRoute("/_app/settings")({
   staticData: { title: "Settings" },
-  validateSearch: (search: Record<string, unknown>): { tab?: "workspace" | "team" | "webhooks" } => {
+  validateSearch: (search: Record<string, unknown>): { tab?: "workspace" | "team" | "webhooks" | "api" } => {
     const tab = search.tab
-    return tab === "team" || tab === "webhooks" ? { tab } : {}
+    return tab === "team" || tab === "webhooks" || tab === "api" ? { tab } : {}
   },
   component: SettingsPage,
 })
@@ -73,7 +74,7 @@ function SettingsPage() {
   })
   const queryClient = useQueryClient()
   const { tab: requestedTab } = Route.useSearch()
-  const [tab, setTab] = useState<"workspace" | "team" | "webhooks">(requestedTab ?? "workspace")
+  const [tab, setTab] = useState<"workspace" | "team" | "webhooks" | "api">(requestedTab ?? "workspace")
   useEffect(() => {
     if (requestedTab) setTab(requestedTab)
   }, [requestedTab])
@@ -247,6 +248,7 @@ function SettingsPage() {
           <TabsTrigger value="workspace">Workspace</TabsTrigger>
           <TabsTrigger value="team">Team</TabsTrigger>
           <TabsTrigger value="webhooks">Webhooks</TabsTrigger>
+          <TabsTrigger value="api">API Access</TabsTrigger>
         </TabsList>
 
         <TabsContent value="workspace" className="flex flex-col gap-4">
@@ -353,6 +355,10 @@ function SettingsPage() {
               onSaveMembers={(teamId, userIds) => saveTeamMembersMutation.mutate({ teamId, userIds })}
             />
           </div>
+        </TabsContent>
+
+        <TabsContent value="api" className="flex flex-col gap-4">
+          <ApiKeyManager workspaceId={workspaceId} />
         </TabsContent>
 
         <TabsContent value="webhooks" className="flex flex-col gap-4">
