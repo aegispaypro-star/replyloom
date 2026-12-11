@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { isEstateLeadsManagedWebhookCallback } from "../security";
 import {
   assertSafeOutboundUrl,
   assertSafeOutboundUrlWithDns,
+  isEstateLeadsManagedWebhookCallback,
   isPrivateOrReservedIp,
 } from "../security";
 
