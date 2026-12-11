@@ -54,7 +54,7 @@ export function WorkspaceSwitcher({ fallbackName }: { fallbackName: string }) {
       window.location.href = "/inbox"
     },
     onError: (err: any) =>
-      toast.error(err?.message ?? "Couldn't switch workspaces."),
+      toast.error("We couldn’t switch workspaces. Please try again."),
   })
 
   const createMutation = useMutation({
@@ -66,7 +66,7 @@ export function WorkspaceSwitcher({ fallbackName }: { fallbackName: string }) {
       window.location.href = "/inbox"
     },
     onError: (err: any) =>
-      toast.error(err?.message ?? "Couldn't create the workspace."),
+      toast.error("We couldn’t create the workspace. Please try again."),
   })
 
   const active = workspaces?.find((w) => w.active)
