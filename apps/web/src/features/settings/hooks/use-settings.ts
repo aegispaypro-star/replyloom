@@ -11,6 +11,7 @@ import {
   user,
   autoReplyRules,
   webhooks,
+  apiKeys,
   waSessions,
   notificationPreferences,
   validateRulePattern,
@@ -299,6 +300,39 @@ export const deleteAutoReplyRule = createServerFn({ method: "POST" })
       return { ok: true }
     }, "Couldn't delete the rule. Please try again.")
   )
+
+// ── Workspace API keys ──
+export const getApiKeys = createServerFn()
+  .validator((data: { workspaceId: string }) => data)
+  .handler(withSafeErrors(async ({ data }) => {
+    await requirePermission(data.workspaceId, "manage_integrations")
+    const rows = await getDb().select({ id: apiKeys.id, name: apiKeys.name, createdAt: apiKeys.createdAt })
+      .from(apiKeys).where(eq(apiKeys.workspaceId, data.workspaceId)).orderBy(desc(apiKeys.createdAt)).all()
+    return rows.map(row => ({ ...row, createdAt: toEpochSeconds(row.createdAt)! }))
+  }))
+
+export const createApiKey = createServerFn({ method: "POST" })
+  .validator((data: { workspaceId: string; name: string }) => data)
+  .handler(withSafeErrors(async ({ data }) => {
+    await requirePermission(data.workspaceId, "manage_integrations")
+    const name = data.name.trim().slice(0, 80)
+    if (!name) throw new UserFacingError("Enter a name for this API key.")
+    const bytes = crypto.getRandomValues(new Uint8Array(32))
+    const rawKey = "wa_" + [...bytes].map(value => value.toString(16).padStart(2, "0")).join("")
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawKey))
+    const keyHash = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("")
+    const row = await getDb().insert(apiKeys).values({ workspaceId: data.workspaceId, name, keyHash })
+      .returning({ id: apiKeys.id, name: apiKeys.name, createdAt: apiKeys.createdAt }).get()
+    return { ...row, createdAt: toEpochSeconds(row.createdAt)!, key: rawKey }
+  }, "Couldn't create the API key. Please try again."))
+
+export const deleteApiKey = createServerFn({ method: "POST" })
+  .validator((data: { workspaceId: string; id: string }) => data)
+  .handler(withSafeErrors(async ({ data }) => {
+    await requirePermission(data.workspaceId, "manage_integrations")
+    await getDb().delete(apiKeys).where(and(eq(apiKeys.id, data.id), eq(apiKeys.workspaceId, data.workspaceId)))
+    return { ok: true }
+  }, "Couldn't revoke the API key. Please try again."))
 
 // ── Webhooks ──
 export const getWebhooks = createServerFn()

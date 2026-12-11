@@ -1,4 +1,4 @@
-import { createDb, and, eq, sql, applySafeMediaHeaders, isAllowedUploadMime, normalizeMime, waSessions, conversations, messages, broadcastCampaigns, contacts, agentConfigs, agentWebhookTools } from "@workspace/db";
+import { createDb, and, eq, sql, applySafeMediaHeaders, isAllowedUploadMime, normalizeMime, waSessions, conversations, messages, broadcastCampaigns, contacts, agentConfigs, agentWebhookTools, webhooks } from "@workspace/db";
 import {
   startCampaign,
   handleBroadcastBatch
@@ -241,6 +241,63 @@ async function route(request: Request, env: Env): Promise<Response> {
     const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
     const sigHex = [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
     return Response.json({ ok: true, token: `${payloadB64}.${sigHex}` });
+  }
+
+  // ── POST /webhooks ── create or refresh one workspace-scoped webhook.
+  // This is used by CRM connectors so the signed callback can be registered
+  // without exposing the webhook signing secret in the browser.
+  if (request.method === "POST" && url.pathname === "/webhooks") {
+    if (caller.kind !== "api") return forbidden();
+    const body = await request.json().catch(() => null) as { url?: unknown; secret?: unknown; events?: unknown } | null;
+    const target = String(body?.url ?? "").trim();
+    const secret = String(body?.secret ?? "").trim();
+    const events = Array.isArray(body?.events) ? body.events.map(String) : [];
+    if (secret.length < 24 || events.length === 0 || events.length > 20 || events.some(event => event.length > 80)) {
+      return Response.json({ ok: false, error: "A signing secret and valid webhook events are required." }, { status: 400 });
+    }
+    const safe = await assertSafeOutboundUrlWithDns(target);
+    if (!safe.ok) return Response.json({ ok: false, error: safe.error }, { status: safe.retryable ? 503 : 400 });
+    if (safe.url.protocol !== "https:") return Response.json({ ok: false, error: "Webhook URLs must use HTTPS." }, { status: 400 });
+    const db = createDb(env.DB);
+    const existing = await db.select({ id: webhooks.id }).from(webhooks)
+      .where(and(eq(webhooks.workspaceId, caller.workspaceId), eq(webhooks.url, safe.url.toString())))
+      .get();
+    if (existing) {
+      await db.update(webhooks).set({ secret, events, enabled: true })
+        .where(and(eq(webhooks.id, existing.id), eq(webhooks.workspaceId, caller.workspaceId)));
+      return Response.json({ ok: true, webhookId: existing.id, updated: true });
+    }
+    const created = await db.insert(webhooks).values({
+      workspaceId: caller.workspaceId, url: safe.url.toString(), secret, events, enabled: true,
+    }).returning({ id: webhooks.id }).get();
+    return Response.json({ ok: true, webhookId: created.id, created: true }, { status: 201 });
+  }
+
+  // ── POST /sessions ── create a session for a workspace API integration.
+  // The API key is already resolved to one workspace above; session ownership
+  // is always derived from that key, never accepted from the request body.
+  // The client supplies a UUID so a retry after a network timeout is safe.
+  if (request.method === "POST" && url.pathname === "/sessions") {
+    if (caller.kind !== "api") return forbidden();
+    const body = await request.json().catch(() => null) as { sessionId?: unknown; label?: unknown } | null;
+    const sessionId = String(body?.sessionId ?? "").trim();
+    const label = String(body?.label ?? "WhatsApp Inbox").trim().slice(0, 80);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)) {
+      return Response.json({ ok: false, error: "A valid sessionId UUID is required." }, { status: 400 });
+    }
+    if (!label) return Response.json({ ok: false, error: "A session name is required." }, { status: 400 });
+    const db = createDb(env.DB);
+    const existing = await db.select({ id: waSessions.id })
+      .from(waSessions)
+      .where(and(eq(waSessions.id, sessionId), eq(waSessions.workspaceId, caller.workspaceId)))
+      .get();
+    if (existing) return Response.json({ ok: true, sessionId: existing.id, created: false });
+    const session = await db.insert(waSessions).values({
+      id: sessionId,
+      workspaceId: caller.workspaceId,
+      label,
+    }).returning({ id: waSessions.id }).get();
+    return Response.json({ ok: true, sessionId: session.id, created: true }, { status: 201 });
   }
 
   // ── Route to Durable Object ──
@@ -671,6 +728,8 @@ async function route(request: Request, env: Env): Promise<Response> {
         note: "All endpoints except /health require the internal engine secret (web app) or a per-workspace API key (Authorization: Bearer wa_...).",
         health: "GET /health",
         session_status: "GET /session/:id",
+        create_session: "POST /sessions  { sessionId, label } (workspace API key)",
+        create_webhook: "POST /webhooks  { url, secret, events } (workspace API key)",
         connect: "POST /session/:id/connect",
         disconnect: "POST /session/:id/disconnect",
         send_message: "POST /session/:id/send  { to, text }",
