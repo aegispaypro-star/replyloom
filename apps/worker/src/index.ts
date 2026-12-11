@@ -1,4 +1,4 @@
-import { createDb, and, eq, sql, applySafeMediaHeaders, isAllowedUploadMime, normalizeMime, waSessions, conversations, messages, broadcastCampaigns, contacts, agentConfigs, agentWebhookTools, webhooks } from "@workspace/db";
+import { createDb, and, eq, sql, applySafeMediaHeaders, isAllowedUploadMime, normalizeMime, waSessions, conversations, messages, broadcastCampaigns, contacts, agentConfigs, agentWebhookTools, webhooks, organization, apiKeys } from "@workspace/db";
 import {
   startCampaign,
   handleBroadcastBatch
@@ -175,6 +175,75 @@ async function route(request: Request, env: Env): Promise<Response> {
   // ── Health check (only intentionally public endpoint) ──
   if (url.pathname === "/health") {
     return Response.json({ cloudflare: true, baileys: true });
+  }
+
+  // ── POST /crm/provision ── automatic, tenant-scoped EstateLeads setup.
+  // Authorize the caller by asking the CRM's own JWT-protected edge function
+  // to validate that this exact user is a Company Admin of this exact tenant.
+  // No shared secret or client-generated API key is needed.
+  if (request.method === "POST" && url.pathname === "/crm/provision") {
+    const authorization = request.headers.get("Authorization") ?? "";
+    if (!authorization.startsWith("Bearer ")) {
+      return Response.json({ ok: false, error: "Sign-in required." }, { status: 401 });
+    }
+    const body = await request.json().catch(() => null) as { tenant_id?: unknown; api_key?: unknown } | null;
+    const tenantId = String(body?.tenant_id ?? "").trim();
+    const apiKey = String(body?.api_key ?? "").trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tenantId)) {
+      return Response.json({ ok: false, error: "A valid CRM workspace is required." }, { status: 400 });
+    }
+    if (!/^wa_[0-9a-f]{64}$/i.test(apiKey)) {
+      return Response.json({ ok: false, error: "The connection could not be prepared." }, { status: 400 });
+    }
+
+    const authCheck = await fetch("https://ackvzojtihseytsozxui.supabase.co/functions/v1/replyloom-connect", {
+      method: "POST",
+      headers: {
+        Authorization: authorization,
+        apikey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFja3Z6b2p0aWhzZXl0c296eHVpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3NzE1ODAsImV4cCI6MjExMTM0NzU4MH0.LTKjwEJsc5DmKsqK5CmvjT-AEYmuyMfE_3XWcESWk50",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ action: "authorize-provision", tenant_id: tenantId }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    if (!authCheck || !authCheck.ok) {
+      return Response.json({ ok: false, error: "Only an authorized Company Admin can connect this WhatsApp Inbox." }, { status: 403 });
+    }
+    const verified = await authCheck.json().catch(() => null) as { ok?: boolean; tenant_id?: string; tenant_name?: string } | null;
+    if (!verified?.ok || verified.tenant_id !== tenantId || !verified.tenant_name) {
+      return Response.json({ ok: false, error: "Workspace authorization could not be verified." }, { status: 403 });
+    }
+
+    const db = createDb(env.DB);
+    const existingWorkspace = await db.select({ id: organization.id, slug: organization.slug, metadata: organization.metadata })
+      .from(organization).where(eq(organization.id, tenantId)).get();
+    if (!existingWorkspace) {
+      await db.insert(organization).values({
+        id: tenantId,
+        name: verified.tenant_name.slice(0, 120) + " · WhatsApp Inbox",
+        slug: "estateleads-" + tenantId.replace(/-/g, "").toLowerCase(),
+        metadata: JSON.stringify({ source: "estateleads-crm", tenant_id: tenantId }),
+        createdAt: new Date(),
+      }).onConflictDoNothing();
+    } else {
+      let metadata: Record<string, unknown> = {};
+      try { metadata = JSON.parse(existingWorkspace.metadata ?? "{}"); } catch { /* preserve non-JSON metadata */ }
+      if (metadata.source !== "estateleads-crm" || metadata.tenant_id !== tenantId) {
+        return Response.json({ ok: false, error: "Workspace provisioning could not be completed." }, { status: 409 });
+      }
+    }
+
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(apiKey));
+    const keyHash = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+    const keyName = "EstateLeads CRM";
+    const existingKey = await db.select({ id: apiKeys.id }).from(apiKeys)
+      .where(and(eq(apiKeys.workspaceId, tenantId), eq(apiKeys.name, keyName))).get();
+    if (existingKey) {
+      await db.update(apiKeys).set({ keyHash, lastUsedAt: null }).where(eq(apiKeys.id, existingKey.id));
+    } else {
+      await db.insert(apiKeys).values({ workspaceId: tenantId, name: keyName, keyHash });
+    }
+    return Response.json({ ok: true, provisioned: true, workspace_id: tenantId });
   }
 
   // ── GET /session/:id/ws ── browser WebSocket upgrade ──
