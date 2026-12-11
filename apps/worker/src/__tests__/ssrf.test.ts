@@ -2,8 +2,30 @@ import { describe, it, expect } from "vitest";
 import {
   assertSafeOutboundUrl,
   assertSafeOutboundUrlWithDns,
+  isEstateLeadsManagedWebhookCallback,
   isPrivateOrReservedIp,
 } from "../security";
+
+describe("isEstateLeadsManagedWebhookCallback", () => {
+  it("accepts only the fixed first-party callback with one valid tenant UUID", () => {
+    const tenant = "dc40b788-cffd-40da-b026-d37e285f67d3";
+    expect(isEstateLeadsManagedWebhookCallback(
+      `https://ackvzojtihseytsozxui.supabase.co/functions/v1/replyloom-webhook?tenant_id=${tenant}`
+    )).toBe(true);
+    expect(isEstateLeadsManagedWebhookCallback(
+      `https://attacker.example/functions/v1/replyloom-webhook?tenant_id=${tenant}`
+    )).toBe(false);
+    expect(isEstateLeadsManagedWebhookCallback(
+      `https://ackvzojtihseytsozxui.supabase.co/other?tenant_id=${tenant}`
+    )).toBe(false);
+    expect(isEstateLeadsManagedWebhookCallback(
+      `https://ackvzojtihseytsozxui.supabase.co/functions/v1/replyloom-webhook?tenant_id=${tenant}&other=1`
+    )).toBe(false);
+    expect(isEstateLeadsManagedWebhookCallback(
+      "https://ackvzojtihseytsozxui.supabase.co/functions/v1/replyloom-webhook"
+    )).toBe(false);
+  });
+});
 
 describe("assertSafeOutboundUrl", () => {
   it("accepts valid HTTPS URLs", () => {

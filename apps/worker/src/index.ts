@@ -12,7 +12,7 @@ import { handleAgentMessage } from "./ai-agent/agent";
 import { loadAgentConfig, invalidateConfigCache } from "./ai-agent/config";
 import { ingestDocument } from "./ai-agent/rag";
 import { listWorkspaceWebhookTools } from "./ai-agent/tools";
-import { resolveCaller, assertCallerWorkspace, unauthorized, forbidden, assertSafeOutboundUrlWithDns, MAX_MEDIA_UPLOAD_BYTES, MAX_SEND_MEDIA_BYTES  } from "./security";
+import { resolveCaller, assertCallerWorkspace, unauthorized, forbidden, assertSafeOutboundUrlWithDns, isEstateLeadsManagedWebhookCallback, MAX_MEDIA_UPLOAD_BYTES, MAX_SEND_MEDIA_BYTES  } from "./security";
 import {
   SearchBodySchema,
   ReindexBodySchema,
@@ -324,7 +324,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (secret.length < 24 || events.length === 0 || events.length > 20 || events.some(event => event.length > 80)) {
       return Response.json({ ok: false, error: "A signing secret and valid webhook events are required." }, { status: 400 });
     }
-    const safe = await assertSafeOutboundUrlWithDns(target);
+    // EstateLeads uses one fixed Supabase callback. Validate its exact
+    // hostname, path and tenant UUID statically; all other destinations keep
+    // the full DoH-based DNS-rebinding protection.
+    const safe = isEstateLeadsManagedWebhookCallback(target)
+      ? { ok: true as const, url: new URL(target) }
+      : await assertSafeOutboundUrlWithDns(target);
     if (!safe.ok) return Response.json({ ok: false, error: safe.error }, { status: safe.retryable ? 503 : 400 });
     if (safe.url.protocol !== "https:") return Response.json({ ok: false, error: "Webhook URLs must use HTTPS." }, { status: 400 });
     const db = createDb(env.DB);
